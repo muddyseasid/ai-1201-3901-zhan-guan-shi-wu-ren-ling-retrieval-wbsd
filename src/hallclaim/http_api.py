@@ -42,6 +42,7 @@ def operations(service):
         '/healthz':Resource('Activation state','GET',service.status),
         '/activity':Resource('Shift management reports','GET',service.activity),
         '/find-claim':Resource('展馆失物认领检索','POST',service.find),
+        '/claim-pages':Resource('认领候选批次翻页','POST',service.page_claim),
         '/releases':Resource('Write a new release','POST',service.catalog.promote),
         '/holds':Resource('Change item availability','POST',service.catalog.hold),
         '/rollback':Resource('Restore active generation','POST',service.catalog.restore),

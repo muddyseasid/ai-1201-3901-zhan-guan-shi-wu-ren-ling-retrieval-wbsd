@@ -20,6 +20,22 @@
 - 发布回执中的 `rejected` 标识未进入状态的坏行，歧义变更与陈旧输入分别返回 422 与 409。
 - 不可见的条目由后台在召回前排除。实时冻结在回滚时继续生效。已提交的决定可以通过原来相同条件重试，当前登记代际变化后使用新状态重新求值。
 
+## 批次翻页（认领检索入口）
+
+柜台从认领检索入口逐页核对候选卡时使用批次协议，入口为 `POST /find-claim`（发布策略 `selection.pageable=true` 时首批即走翻页）、`POST /claim-pages` 或 CLI `page-claim`。请求沿用检索单，`limit` 同时作为每页卡数（1–30）；首批不带 `cursor`，响应为：
+
+```json
+{"items": [候选卡], "page": 1, "page_size": 2, "total_pages": 4, "cursor": "签名凭证"}
+```
+
+`items` 与 `find-claim` 的候选卡同形（仅白名单字段，不含登记属性）；成功页只交付候选卡结果与页码/下一页凭证，末页 `cursor` 为空字符串。后续请求原样回传上一页 `cursor`。
+
+- **批次冻结**：首批按当时激活代际跑完可见性、检索、信号、核验与实体去重排序，得到完整键序与卡片结果，冻结写入带锁原子台账（状态目录 `pages.json`）。新登记、修订或排位漂移只影响下一批，本批始终按冻结顺序切页，因此整段翻页每张候选卡恰好覆盖一次，不会因过早换序被跳过或重复。
+- **失效复核**：每次续页按当前代际复核本页窗口（并扫描未读尾部）。封存（实时冻结 `LIVE_HOLD`）、权限拒绝（区域/角色/观众裁决）、核验撤销（协议拒绝码，如 `IDENTIFYING_MARK_CONFLICT`、`HANDOVER_WARNING_UNRESOLVED`）以及删除/出有效期的卡，在其页位被剔除且不会在后续页再现；同一张卡在冻结序列中只占一个页位。
+- **变化影响裁决**：仅新增/排位漂移/个别卡失效时裁决 `CONTINUE_BATCH_ORDER`，续用本批顺序（失效卡过滤）；策略段（别名/选择/限制/排序/裁决）换版或回滚到更旧版本等替换裁决依据的变化，裁决 `ABORT_AND_REISSUE`，把批次置为 `aborted` 并以 `PAGING_BATCH_ABORTED`（409）拒绝续页，调用方须用同一查询重新出批。
+- **凭证绑定**：`cursor` 是 HMAC-SHA256 签名的紧凑令牌（≤600 字符），绑定规范化查询指纹（query/at/region/actor/roles/facets/follow_up/limit）、批次号、页/偏移与过期时刻；签名密钥随台账持久化。重启后同一 `cursor` 得到逐字段一致的页结果。
+- **明确拒绝**：令牌畸形/签名错误 `PAGING_CURSOR_INVALID`（422）；查询输入与绑定不一致 `PAGING_QUERY_MISMATCH`（409）；批次不存在/外来凭证 `PAGING_BATCH_UNKNOWN`（409）；批次已中止 `PAGING_BATCH_ABORTED`（409）；超过 `selection.page_ttl`（默认 3600 秒，1–604800）`PAGING_CURSOR_EXPIRED`（409）。CLI 中 409 类错误以退出码 3 输出 `{"error": 代码}`。
+
 ## 本地样本
 
 `register.json` 初始化在班记录以及策略，`request.json` 重放混有展位俗称的失物登记单，`late_changes.json` 同时携带修订、撤回和期限上下界颠倒的坏行。`hold.json` 适合交接时临时冻结备用项。

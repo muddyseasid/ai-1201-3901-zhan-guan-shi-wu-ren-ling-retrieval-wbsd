@@ -10,6 +10,9 @@ from .claim_choices.service import choose_with_metrics, validate as validate_dis
 from .pickup_receipts.contracts import RunKey, rolling_funnel
 from .pickup_receipts.service import Receipts
 from .claim_protocol.service import assess, validate as validate_field
+from .claim_paging.book import PageJournal
+from .claim_paging.contracts import load_paging_settings, validate_paging
+from .claim_paging.service import ClaimPager
 
 
 @dataclass
@@ -41,15 +44,40 @@ class Desk:
         directory = Path(root)
         self.catalog = Catalog(directory/'field.db',self.compile)
         self.receipts = Receipts(directory/'service.db')
+        self.pages = PageJournal(directory/'pages.db')
+        self.pager = ClaimPager(self.catalog, self.pages)
 
     @staticmethod
     def compile(items, settings, previous, pending):
-        for component in [validate_signal,validate_gate,validate_display,validate_field]:
+        for component in [validate_signal,validate_gate,validate_display,validate_field,validate_paging]:
             component(settings)
         return compile_index(items,settings,previous,pending)
 
+    def page_claim(self, body):
+        """认领检索入口的批次翻页：返回候选卡页与页码/下一页凭证。"""
+        return self.pager.page(body)
+
+    def page(self, body):
+        return self.page_claim(body)
+
+    claim_pages = page_claim
+
+    @staticmethod
+    def paging_enabled(policy):
+        # 策略在发布时已经过 validate_paging 校验；读到异常策略时不改变既有
+        # find 裁决路径，由各裁决组件抛出对应的契约错误。
+        try:
+            return load_paging_settings(policy).pageable
+        except ValueError:
+            return False
+
     def find(self, body):
         request = Request.parse(body)
+        release = self.catalog.read()
+        # 发布策略显式开启 pageable 时，find 即翻页入口；任何带 cursor 的
+        # 续页请求也交给批次协议（凭证绑定查询与批次，失效卡逐页复核）。
+        if self.paging_enabled(release.policy) or request.cursor:
+            return self.pager.page(request, snapshot=release)
         retries = 3
         while retries:
             release = self.catalog.read()

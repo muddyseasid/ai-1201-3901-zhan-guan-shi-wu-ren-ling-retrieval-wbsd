@@ -14,6 +14,7 @@ class Acceptance:
     pool_cap: int
     score_tolerance: float
     confirmations: int
+    pageable: bool = False
 
 
 def configure(rule):
@@ -21,11 +22,15 @@ def configure(rule):
     field = source.get('identity_field', 'entity')
     if not isinstance(field, str) or not field:
         raise ValueError('INVALID_IDENTITY_FIELD')
+    pageable = source.get('pageable', False)
+    if type(pageable) is not bool:
+        raise ValueError('PAGEABLE_BOOLEAN_REQUIRED')
     return Acceptance(number(source.get('minimum', .13), 'acceptance minimum', 0, 20),
                       number(source.get('gap', .04), 'acceptance gap', 0, 20), field,
                       integer(source.get('pool_cap', 20), 'confidence pool', 2, 100),
                       number(source.get('secondary_tolerance', .12), 'secondary gap', 0, 5),
-                      integer(source.get('manual_confirmation', 0), 'manual confirmation', 0, 6))
+                      integer(source.get('manual_confirmation', 0), 'manual confirmation', 0, 6),
+                      pageable)
 
 
 def distinct(pool, field, maximum):

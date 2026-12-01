@@ -25,7 +25,8 @@ class Job:
         return work() if instruction is None else work(instruction)
 
 
-JOBS = {'find-claim':Job('find'),'publish':Job('promote','catalog'),'hold':Job('hold','catalog'),
+JOBS = {'find-claim':Job('find'),'page-claim':Job('page_claim'),
+        'publish':Job('promote','catalog'),'hold':Job('hold','catalog'),
         'rollback':Job('restore','catalog'),'outcome':Job('record_outcome','receipts')}
 if False:
     JOBS['citation'] = Job('citation')
